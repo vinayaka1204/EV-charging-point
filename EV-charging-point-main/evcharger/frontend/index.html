@@ -1,0 +1,448 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+  <title>EV Charger Locator — Find & Navigate</title>
+  <meta name="description" content="Find real EV charging stations near you with Google Maps-style navigation, turn-by-turn directions, and live distance tracking.">
+  <link rel="stylesheet" href="style.css">
+  <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css">
+  <link rel="stylesheet" href="https://unpkg.com/leaflet-routing-machine@3.2.12/dist/leaflet-routing-machine.css">
+</head>
+<body>
+
+  <!-- GOOGLE SIDEBAR -->
+  <div class="google-sidebar">
+    <div class="sidebar-top">
+      <div class="sidebar-item menu-toggle"><i class="fas fa-bars"></i></div>
+      <div class="sidebar-item" id="navSavedBtn" style="cursor: pointer;">
+        <i class="fas fa-bookmark"></i>
+        <span>Saved</span>
+      </div>
+      <div class="sidebar-item" id="navRecentsBtn" style="cursor: pointer;">
+        <i class="fas fa-history"></i>
+        <span>Recents</span>
+      </div>
+      <div class="sidebar-item active">
+        <div class="curr-dest-icon"><i class="fas fa-location-arrow"></i></div>
+        <div class="curr-dest-text">
+          <div id="sbDestName">Destination</div>
+          <div id="sbDestTime">-- min</div>
+        </div>
+      </div>
+      <div class="sidebar-item dest-img">
+        <img id="sbDestImg" src="data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'><rect width='100' height='100' fill='%23f1f3f4'/><path d='M55 15 L25 55 L45 55 L35 85 L75 40 L55 40 Z' fill='%231a73e8'/></svg>" alt="Destination">
+      </div>
+    </div>
+    <div class="sidebar-bottom">
+      <div class="sidebar-item" id="profileSidebarBtn" title="View Profile" style="cursor: pointer;">
+        <i class="fas fa-user"></i>
+        <span>Profile</span>
+      </div>
+      <div class="sidebar-item" id="logoutSidebarBtn" title="Logout" style="cursor: pointer;">
+        <i class="fas fa-sign-out-alt"></i>
+        <span>Logout</span>
+      </div>
+    </div>
+  </div>
+
+  <!-- MAP -->
+  <div id="map"></div>
+
+  <!-- LOADING OVERLAY -->
+  <div id="loadingOverlay" class="loading-overlay">
+    <video autoplay loop muted playsinline class="loading-bg-video">
+      <!-- EV Charging Video -->
+      <source src="https://assets.mixkit.co/videos/preview/mixkit-electric-car-charging-close-up-shots-39719-large.mp4" type="video/mp4">
+    </video>
+    <div class="loading-bg-overlay"></div>
+    <div class="loading-content">
+      <div class="loading-brand">
+        <i class="fas fa-bolt"></i> EV Locator
+      </div>
+      <div class="loading-spinner">
+        <div class="spinner"></div>
+        <p id="loadingText">Detecting your location...</p>
+      </div>
+    </div>
+  </div>
+
+  <!-- ============= NORMAL MODE: Search + Filters ============= -->
+  <div id="normalUI">
+    <div class="top-left-controls">
+      <div class="omnibox" id="mainOmnibox">
+        <button class="menu-btn" id="menuBtn"><i class="fas fa-bars"></i></button>
+        <input id="searchInput" type="text" placeholder="Search EV stations or places..." autocomplete="off">
+        <button class="search-btn mic-btn" title="Voice Search"><i class="fas fa-microphone"></i></button>
+        <div class="vr-divider"></div>
+        <button class="search-btn" id="searchBtn"><i class="fas fa-search"></i></button>
+        <img class="profile-avatar" src="https://i.pravatar.cc/100?img=21" alt="User Profile">
+      </div>
+      <div class="filter-chips">
+        <div class="chip active" id="nearMeChip" data-filter="near-me" data-category="ev">
+          <i class="fas fa-charging-station"></i> EV Stations
+        </div>
+        <div class="chip" data-filter="poi-hotel" data-category="hotel|guest_house|hostel">
+          <i class="fas fa-hotel"></i> Hotels
+        </div>
+        <div class="chip" data-filter="poi-food" data-category="restaurant|cafe|fast_food">
+          <i class="fas fa-utensils"></i> Food
+        </div>
+        <div class="chip" data-filter="poi-temple" data-category="temple|church|mosque|synagogue">
+          <i class="fas fa-gopuram"></i> Temples
+        </div>
+        <div class="chip" data-filter="poi-bank" data-category="bank|atm">
+          <i class="fas fa-university"></i> Banks
+        </div>
+      </div>
+    </div>
+
+    <!-- Station count -->
+    <div id="stationCount" class="station-count-badge">
+      <i class="fas fa-charging-station"></i> <span id="stationCountNum">0</span> stations
+    </div>
+    <div id="nearestStationCard" class="nearest-station-card">
+      <div class="nearest-label">Nearest EV station</div>
+      <div id="nearestStationInfo" class="nearest-info">Detecting your location…</div>
+    </div>
+    <div id="resultsPanel" class="results-panel">
+      <div class="results-header">
+        <div>
+          <div class="results-title">Results</div>
+          <div class="results-subtitle">All verified EV charging stations nearby</div>
+        </div>
+        <button id="refreshResultsBtn" class="results-refresh-btn" title="Refresh results"><i class="fas fa-sync-alt"></i></button>
+      </div>
+      <div id="resultsList" class="results-list"></div>
+    </div>
+  </div>
+
+  <!-- ============= DIRECTIONS MODE: Route Panel ============= -->
+  <div id="directionsUI" class="directions-ui hidden">
+    <!-- Top: Origin / Destination bar -->
+    <div class="directions-header">
+      <button class="dir-back-btn" id="dirBackBtn"><i class="fas fa-arrow-left"></i></button>
+      <div class="dir-summary-text">
+        <div class="dir-from-to">
+          <span class="dir-label">from</span>
+          <span class="dir-value" id="dispOrigin">Your location</span>
+        </div>
+        <div class="dir-from-to">
+          <span class="dir-label">to</span>
+          <span class="dir-value" id="dispDest">Destination</span>
+        </div>
+      </div>
+      <button class="dir-reverse-btn" id="reverseRouteBtn"><i class="fas fa-exchange-alt"></i></button>
+    </div>
+
+    <!-- Travel mode tabs with distance/time for each -->
+    <div class="travel-mode-tabs">
+      <button class="travel-tab active" data-mode="driving" id="tabDriving">
+        <i class="fas fa-car"></i>
+        <span class="tab-time" id="tabDrivingTime">...</span>
+      </button>
+      <button class="travel-tab" data-mode="walking" id="tabWalking">
+        <i class="fas fa-walking"></i>
+        <span class="tab-time" id="tabWalkingTime">...</span>
+      </button>
+      <button class="travel-tab" data-mode="cycling" id="tabCycling">
+        <i class="fas fa-bicycle"></i>
+        <span class="tab-time" id="tabCyclingTime">...</span>
+      </button>
+      <button class="travel-tab" data-mode="transit" id="tabTransit">
+        <i class="fas fa-bus"></i>
+        <span class="tab-time" id="tabTransitTime">...</span>
+      </button>
+    </div>
+
+    <!-- All modes comparison cards -->
+    <div class="travel-modes-compare" id="travelModesCompare">
+      <div class="mode-card mode-active" data-mode="driving" id="modeDriving">
+        <div class="mode-card-icon"><i class="fas fa-car"></i></div>
+        <div class="mode-card-info">
+          <div class="mode-card-time" id="modeDrivingTime">Calculating...</div>
+          <div class="mode-card-dist" id="modeDrivingDist">--</div>
+        </div>
+        <div class="mode-card-via" id="modeDrivingVia">via road</div>
+      </div>
+      <div class="mode-card" data-mode="walking" id="modeWalking">
+        <div class="mode-card-icon"><i class="fas fa-walking"></i></div>
+        <div class="mode-card-info">
+          <div class="mode-card-time" id="modeWalkingTime">Calculating...</div>
+          <div class="mode-card-dist" id="modeWalkingDist">--</div>
+        </div>
+        <div class="mode-card-via" id="modeWalkingVia">on foot</div>
+      </div>
+      <div class="mode-card" data-mode="cycling" id="modeCycling">
+        <div class="mode-card-icon"><i class="fas fa-bicycle"></i></div>
+        <div class="mode-card-info">
+          <div class="mode-card-time" id="modeCyclingTime">Calculating...</div>
+          <div class="mode-card-dist" id="modeCyclingDist">--</div>
+        </div>
+        <div class="mode-card-via" id="modeCyclingVia">by bicycle</div>
+      </div>
+      <div class="mode-card" data-mode="transit" id="modeTransit">
+        <div class="mode-card-icon"><i class="fas fa-bus"></i></div>
+        <div class="mode-card-info">
+          <div class="mode-card-time" id="modeTransitTime">Calculating...</div>
+          <div class="mode-card-dist" id="modeTransitDist">--</div>
+        </div>
+        <div class="mode-card-via" id="modeTransitVia">by bus</div>
+      </div>
+    </div>
+
+    <!-- Route summary for active mode -->
+    <div class="route-summary" id="routeSummary">
+      <div class="route-summary-header">
+        <div class="route-summary-stats">
+          <span class="route-eta" id="routeETA">--</span>
+          <span class="route-dist-time" id="routeDistTime">(--)</span>
+        </div>
+        <div class="route-summary-actions">
+          <button class="route-action-btn"><i class="fas fa-mobile-alt"></i></button>
+          <button class="route-action-btn"><i class="fas fa-share-alt"></i></button>
+          <button class="route-action-btn"><i class="fas fa-print"></i></button>
+        </div>
+      </div>
+      <div class="route-via" id="routeVia">Calculating route...</div>
+      <div class="route-traffic-desc">Fastest route, the usual traffic</div>
+    </div>
+
+    <!-- START in-app navigation -->
+    <div class="start-nav-container">
+      <button class="start-nav-btn" id="startNavInApp">
+        <i class="fas fa-navigation"></i> Start Navigation
+      </button>
+    </div>
+
+    <!-- Turn-by-turn steps -->
+    <div class="dir-steps-container" id="dirSteps">
+      <!-- Steps will be injected here -->
+    </div>
+  </div>
+
+  <!-- ============= NAVIGATION MODE: Live navigation bar ============= -->
+  <div id="navUI" class="nav-ui hidden">
+    <!-- Travel Mode Options at Top -->
+    <div class="nav-modes-bar" id="navModesBar">
+      <button class="nav-mode-btn active" data-mode="driving" id="navModeBtn-driving">
+        <i class="fas fa-car"></i>
+        <div class="mode-time" id="navModeTime-driving">--</div>
+      </button>
+      <button class="nav-mode-btn" data-mode="walking" id="navModeBtn-walking">
+        <i class="fas fa-walking"></i>
+        <div class="mode-time" id="navModeTime-walking">--</div>
+      </button>
+      <button class="nav-mode-btn" data-mode="cycling" id="navModeBtn-cycling">
+        <i class="fas fa-bicycle"></i>
+        <div class="mode-time" id="navModeTime-cycling">--</div>
+      </button>
+      <button class="nav-mode-btn" data-mode="transit" id="navModeBtn-transit">
+        <i class="fas fa-bus"></i>
+        <div class="mode-time" id="navModeTime-transit">--</div>
+      </button>
+    </div>
+
+    <div class="nav-top-bar">
+      <div class="nav-maneuver-icon" id="navIcon">
+        <i class="fas fa-arrow-up"></i>
+      </div>
+      <div class="nav-instruction">
+        <div class="nav-distance-next" id="navDistNext">--</div>
+        <div class="nav-street" id="navStreet">Starting navigation...</div>
+        <div class="nav-next-hint" id="navNextHint"></div>
+      </div>
+      <button class="nav-close-btn" id="navCloseBtn"><i class="fas fa-times"></i></button>
+    </div>
+    <div class="nav-bottom-bar">
+      <div class="nav-eta-info">
+        <span class="nav-eta" id="navETA">--</span>
+        <span class="nav-separator">·</span>
+        <span class="nav-remaining-dist" id="navRemDist">--</span>
+        <span class="nav-separator">·</span>
+        <span class="nav-remaining-time" id="navRemTime">--</span>
+      </div>
+      <button class="nav-stop-btn" id="navStopBtn">
+        <i class="fas fa-times-circle"></i> Exit
+      </button>
+    </div>
+  </div>
+
+  <!-- ============= SIDE PANEL: Station Details ============= -->
+  <div id="sidePanel" class="side-panel">
+    <div class="panel-gallery" id="panelGalleryContainer">
+      <button id="closePanelBtn" class="close-panel-btn"><i class="fas fa-times"></i></button>
+      
+      <!-- Normal Images -->
+      <div class="gallery-container" id="galleryContainer">
+        <div class="gallery-slides" id="gallerySlides"></div>
+        <button class="gallery-nav gallery-prev" id="galleryPrev"><i class="fas fa-chevron-left"></i></button>
+        <button class="gallery-nav gallery-next" id="galleryNext"><i class="fas fa-chevron-right"></i></button>
+        <div class="gallery-dots" id="galleryDots"></div>
+        <div class="gallery-count" id="galleryCount">1 / 3</div>
+        <button class="btn-360" id="btn360"><i class="fas fa-street-view"></i> 360° View</button>
+      </div>
+
+      <!-- 360 Street View Embed -->
+      <div class="street-view-container hidden" id="streetViewContainer">
+        <iframe id="streetViewIframe" width="100%" height="100%" frameborder="0" style="border:0;" allowfullscreen></iframe>
+        <button class="btn-360-close" id="btn360Close"><i class="fas fa-image"></i> Photos</button>
+      </div>
+    </div>
+
+    <div class="panel-content">
+      <h2 id="spName" class="panel-title">EV Charging Station</h2>
+      <div id="spOperator" class="panel-operator"></div>
+      <div id="spCompany" class="panel-company"></div>
+      <div class="panel-subtitle">
+        <span id="spStatusBadge" class="status-badge available">Available</span>
+        <span class="sub-sep">·</span>
+        <span id="spTypeTxt">EV Charging Station</span>
+      </div>
+
+      <!-- Distance Highlight Card -->
+      <div class="distance-card" id="distanceCard" style="display:none;">
+        <div class="dist-card-left">
+          <i class="fas fa-route"></i>
+        </div>
+        <div class="dist-card-center">
+          <div class="dist-card-value" id="spDistValue">--</div>
+          <div class="dist-card-label" id="spDistLabel">away from you</div>
+        </div>
+        <div class="dist-card-right">
+          <div class="dist-card-time" id="spDistTime">~-- min</div>
+          <div class="dist-card-drive">drive</div>
+        </div>
+      </div>
+
+      <!-- Action Buttons -->
+      <div class="action-buttons">
+        <button class="action-btn action-directions" id="directionsBtn">
+          <div class="icon-circle ic-directions"><i class="fas fa-directions"></i></div>
+          Directions
+        </button>
+        <button class="action-btn action-start" id="startNavBtn">
+          <div class="icon-circle ic-start"><i class="fas fa-navigation"></i></div>
+          Start
+        </button>
+        <button class="action-btn" id="saveStationBtn">
+          <div class="icon-circle ic-save"><i class="fas fa-bookmark"></i></div>
+          Save
+        </button>
+        <button class="action-btn" id="shareLocationBtn">
+          <div class="icon-circle ic-share"><i class="fas fa-share"></i></div>
+          Share
+        </button>
+      </div>
+
+      <!-- Address -->
+      <div class="info-row">
+        <i class="fas fa-map-marker-alt"></i>
+        <div class="info-text">
+          <div id="spAddress" class="info-main">Loading...</div>
+          <div id="spAddressLine2" class="info-sub"></div>
+          <div id="spCityState" class="info-sub"></div>
+          <div id="spPostcode" class="info-sub"></div>
+        </div>
+      </div>
+
+      <!-- Hours -->
+      <div class="info-row">
+        <i class="fas fa-clock"></i>
+        <div class="info-text">
+          <div id="spHours" class="info-main">Open 24 hours</div>
+          <div id="spAccessInfo" class="info-sub"></div>
+        </div>
+      </div>
+
+      <!-- Connectors -->
+      <div class="info-row">
+        <i class="fas fa-charging-station"></i>
+        <div class="info-text">
+          <div class="info-main"><strong>Connectors</strong></div>
+          <div id="spConnectors" class="connector-list"></div>
+        </div>
+      </div>
+
+      <!-- Coordinates -->
+      <div class="info-row">
+        <i class="fas fa-crosshairs"></i>
+        <div class="info-text">
+          <div class="info-sub" id="spCoords">--</div>
+        </div>
+      </div>
+
+      <!-- Website -->
+      <div class="info-row" id="spWebsiteRow" style="display:none;">
+        <i class="fas fa-globe"></i>
+        <div class="info-text">
+          <a id="spWebsite" href="#" target="_blank" class="info-link">Website</a>
+        </div>
+      </div>
+    </div>
+  </div>
+  <!-- ============= BOTTOM LEFT CONTROLS ============= -->
+  <div class="bottom-left-controls" id="bottomLeftControls">
+    <div class="layer-switcher-container" id="layerSwitcherContainer">
+      <!-- Primary Collapsed Box -->
+      <div class="layer-switcher-primary" id="layerSwitcherPrimary">
+        <div class="layer-preview-img satellite-preview" id="primaryLayerImg"></div>
+        <div class="layer-icon"><i class="fas fa-layer-group"></i></div>
+        <div class="layer-text" id="primaryLayerText">Layers</div>
+      </div>
+      
+      <!-- Sliding Expansion Box -->
+      <div class="layer-switcher-expanded" id="layerSwitcherExpanded">
+        <div class="layer-type-label">Map type</div>
+        <div class="layer-options-grid">
+          <div class="layer-option active" data-action="base" data-layer="map" id="optMap">
+            <div class="layer-preview-img map-preview"></div>
+            <div class="layer-opt-text">Map</div>
+          </div>
+          <div class="layer-option" data-action="base" data-layer="satellite" id="optSat">
+            <div class="layer-preview-img satellite-preview"></div>
+            <div class="layer-opt-text">Satellite</div>
+          </div>
+          <div class="layer-option" data-action="base" data-layer="terrain" id="optTerrain">
+            <div class="layer-preview-img terrain-preview"></div>
+            <div class="layer-opt-text">Terrain</div>
+          </div>
+          <div class="layer-option" data-action="overlay" data-layer="traffic" id="optTraffic">
+            <div class="layer-preview-img traffic-preview"></div>
+            <div class="layer-opt-text">Traffic</div>
+          </div>
+          <div class="layer-option" data-action="overlay" data-layer="transit" id="optTransit">
+            <div class="layer-preview-img transit-preview"></div>
+            <div class="layer-opt-text">Transit</div>
+          </div>
+          <div class="layer-option" data-action="overlay" data-layer="biking" id="optBiking">
+            <div class="layer-preview-img biking-preview"></div>
+            <div class="layer-opt-text">Biking</div>
+          </div>
+          <div class="layer-option layer-option-more" data-action="more" data-layer="more" id="optMore">
+            <div class="layer-preview-img more-preview"></div>
+            <div class="layer-opt-text">More</div>
+          </div>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- ============= BOTTOM RIGHT CONTROLS ============= -->
+  <div class="bottom-right-controls" id="bottomControls">
+    <button class="fab fab-location" id="currentLocationBtn" title="Your Location">
+      <i class="fas fa-crosshairs"></i>
+    </button>
+    <div class="zoom-controls">
+      <button class="zoom-btn" id="zoomInBtn" title="Zoom In"><i class="fas fa-plus"></i></button>
+      <button class="zoom-btn" id="zoomOutBtn" title="Zoom Out"><i class="fas fa-minus"></i></button>
+    </div>
+  </div>
+
+  <!-- Scripts -->
+  <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js" integrity="sha256-20nQCchB9co0qIjJZRGuk2/Z9VM+kNiyxNV1lvTlZBo=" crossorigin=""></script>
+  <script src="https://unpkg.com/leaflet-routing-machine@3.2.12/dist/leaflet-routing-machine.min.js"></script>
+  <script src="auth.js"></script>
+  <script src="script.js"></script>
+</body>
+</html>
